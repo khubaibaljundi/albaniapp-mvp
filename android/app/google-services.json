@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1023033458687",
+    "project_id": "albaniapp-mvp",
+    "storage_bucket": "albaniapp-mvp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1023033458687:android:0b6410f2e0a44ffbc3f1ca",
+        "android_client_info": {
+          "package_name": "com.albaniapp.albani_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBLhPbRYVVxm1VQrN-K_hAjLw_TYK49Cjc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
