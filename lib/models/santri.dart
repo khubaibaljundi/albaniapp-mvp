@@ -12,6 +12,22 @@ class Santri {
   final String kelas;       // Nama halaqah / kelas
   final String pengampuId;  // UID Ustadz/Pengampu yang membimbingnya
   final String waliId;      // UID Wali Santri (orang tuanya)
+  final int totalHalamanSabaq;  // Total halaman sabaq (baru) yang sudah tercatat
+  final int hafalanAwalHalaman; // Saldo awal hafalan dalam satuan halaman
+  final String setoranTerakhirSurah; // Surah terakhir yang disetorkan (sabaq)
+  final int setoranTerakhirAyat;     // Ayat terakhir yang disetorkan (sabaq)
+  final int totalHadisBaru;     // Total hadis baru yang sudah disetorkan
+  final int hadisAwal;          // Saldo awal hafalan hadis
+
+  // Getter untuk mengambil inisial dari nama santri (misal: "Ahmad Fauzi" -> "AF")
+  String get inisial {
+    if (nama.trim().isEmpty) return '';
+    List<String> parts = nama.trim().split(RegExp(r'\s+'));
+    if (parts.length > 1) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    return parts[0][0].toUpperCase();
+  }
 
   // Konstruktor: cara membuat objek Santri di kode Flutter
   Santri({
@@ -20,6 +36,12 @@ class Santri {
     required this.kelas,
     required this.pengampuId,
     required this.waliId,
+    required this.totalHalamanSabaq,
+    required this.hafalanAwalHalaman,
+    required this.setoranTerakhirSurah,
+    required this.setoranTerakhirAyat,
+    required this.totalHadisBaru,
+    required this.hadisAwal,
   });
 
   // Fungsi khusus untuk mengubah data mentah dari Firestore (Map) 
@@ -34,6 +56,10 @@ class Santri {
       kelas: data['kelas'] ?? '',
       pengampuId: data['pengampuId'] ?? '',
       waliId: data['waliId'] ?? '',
+      totalHalamanSabaq: (data['total_halaman_sabaq'] as num? ?? 0).toInt(),
+      hafalanAwalHalaman: (data['hafalan_awal_halaman'] as num? ?? 0).toInt(),
+      setoranTerakhirSurah: data['setoran_terakhir_surah'] ?? '',
+      setoranTerakhirAyat: (data['setoran_terakhir_ayat'] as num? ?? 0).toInt(),
     );
   }
 }

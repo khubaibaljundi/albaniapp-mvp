@@ -5,6 +5,7 @@ import '../../services/firestore_service.dart';
 import '../../models/santri.dart';
 import '../../models/capaian_hafalan.dart';
 import '../../models/absensi.dart';
+import '../../models/target_hafalan.dart';
 
 /// ============================================================
 /// WaliHome — Halaman utama portal Wali Santri (Orang Tua).
@@ -27,6 +28,277 @@ class _WaliHomeState extends State<WaliHome> {
 
   // Menyimpan santri mana yang sedang aktif dilihat progresnya
   Santri? _santriTerpilih;
+
+  // Linear Progress Tracker untuk hafalan santri (Optimal & Kumulatif)
+  Widget _buildProgressTracker(Santri santri) {
+    // 1. Dapatkan target kumulatif kelas (dari kelas pertama hingga kelas santri saat ini)
+    final int targetHalaman = TargetHafalanConfig.getTargetKumulatifHinggaKelas(santri.kelas);
+    
+    // Fallback: Jika target tidak valid atau 0 (misal kelas tidak terdaftar/kosong), sembunyikan bar
+    if (targetHalaman <= 0) {
+      return const Text(
+        'Target N/A',
+        style: TextStyle(fontSize: 12, color: Colors.grey),
+      );
+    }
+
+    // Helper lokal untuk mengambil informasi Juz berdasarkan nama kelas
+    String getJuzInfoForKelas(String kelasName) {
+      final normalized = kelasName.toLowerCase().replaceAll('mutawasithah', 'mutawassithah').replaceAll(' ', '');
+      if (normalized.contains('1mutawassithah')) return 'Juz 30 - 29';
+      if (normalized.contains('2mutawassithah')) return 'Juz 28, 1 - 3';
+      if (normalized.contains('3mutawassithah')) return 'Juz 4 - 7';
+      if (normalized.contains('1tsanawiyah')) return 'Juz 8 - 11';
+      if (normalized.contains('2tsanawiyah')) return 'Juz 12 - 15';
+      if (normalized.contains('3tsanawiyah')) return 'Juz 16 - 17';
+      return '';
+    }
+
+    // 2. Hitung target kumulatif dari kelas-kelas sebelumnya
+    final List<Map<String, dynamic>> previousTargets = [];
+    int currentCumulative = 0;
+    final String normalizedCurrentKelas = santri.kelas.trim().toLowerCase()
+        .replaceAll('mutawasithah', 'mutawassithah')
+        .replaceAll(' ', '');
+
+    for (var target in TargetHafalanConfig.listTarget) {
+      final normalizedTargetKelas = target.kelas.trim().toLowerCase()
+          .replaceAll('mutawasithah', 'mutawassithah')
+          .replaceAll(' ', '');
+
+      if (normalizedCurrentKelas == normalizedTargetKelas ||
+          normalizedCurrentKelas.contains(normalizedTargetKelas) ||
+          normalizedTargetKelas.contains(normalizedCurrentKelas)) {
+        break;
+      }
+
+      currentCumulative += target.semesterGanjil.totalHalaman + target.semesterGenap.totalHalaman;
+      previousTargets.add({
+        'pages': currentCumulative,
+        'kelas': target.kelas,
+      });
+    }
+
+    // 3. Ekstrak nomor kelas dan tipe kelas untuk indikator lingkaran
+    final String kelas = santri.kelas;
+    final String firstChar = kelas.trim().isNotEmpty ? kelas.trim().substring(0, 1) : '';
+    final int? classNum = int.tryParse(firstChar);
+    final String labelClassNum = classNum != null ? classNum.toString() : '';
+    final bool isMutawassithah = kelas.toLowerCase().contains('mutawas');
+    final bool isTsanawiyah = kelas.toLowerCase().contains('tsanawiyah');
+
+    Color circleColor;
+    Color numColor;
+    if (isMutawassithah) {
+      circleColor = const Color(0xFF90CAF9); // Biru muda
+      numColor = const Color(0xFF0D47A1);    // Kontras biru tua
+    } else if (isTsanawiyah) {
+      circleColor = const Color(0xFFA5D6A7); // Kehijauan
+      numColor = const Color(0xFF1B5E20);    // Kontras hijau tua
+    } else {
+      circleColor = Colors.grey.shade300;
+      numColor = Colors.black87;
+    }
+
+    // 4. Hitung total hafalan keseluruhan (Sabaq + Saldo Awal)
+    final totalHafalan = santri.totalHalamanSabaq + santri.hafalanAwalHalaman;
+    
+    // 5. Hitung persentase progres saat ini
+    final double rawPercent = totalHafalan / targetHalaman;
+    final double percent = rawPercent.clamp(0.0, 1.0);
+    final int percentInt = (rawPercent * 100).toInt();
+
+    // Helper lokal: Dapatkan warna lingkaran berdasarkan nama kelas
+    Color getCircleColorForKelas(String kelasName) {
+      if (kelasName.toLowerCase().contains('mutawas')) {
+        return const Color(0xFF90CAF9); // Biru muda
+      } else if (kelasName.toLowerCase().contains('tsanawiyah')) {
+        return const Color(0xFFA5D6A7); // Kehijauan
+      }
+      return Colors.grey.shade300;
+    }
+
+    Color getNumColorForKelas(String kelasName) {
+      if (kelasName.toLowerCase().contains('mutawas')) {
+        return const Color(0xFF0D47A1); // Kontras biru tua
+      } else if (kelasName.toLowerCase().contains('tsanawiyah')) {
+        return const Color(0xFF1B5E20); // Kontras hijau tua
+      }
+      return Colors.black87;
+    }
+
+    String getClassNumFromKelas(String kelasName) {
+      final firstChar = kelasName.trim().isNotEmpty ? kelasName.trim().substring(0, 1) : '';
+      return int.tryParse(firstChar)?.toString() ?? '';
+    }
+
+    const double barWidth = 200.0;
+    const double barHeight = 8.0;
+    const double circleSize = 16.0;
+
+    final String labelTarget = rawPercent >= 1.0 ? ' - Melampaui Target!' : '';
+
+    // Informasi Juz untuk kelas saat ini
+    final String currentJuzInfo = getJuzInfoForKelas(kelas);
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 9.0), // Ruang untuk lingkaran agar tidak terpotong di ujung kanan
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          // Angka detail progres: e.g. 15 / 30 Halaman
+          Text(
+            '$totalHafalan/$targetHalaman hal ($percentInt%)$labelTarget',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: rawPercent >= 1.0 ? Colors.amber.shade800 : Theme.of(context).colorScheme.primary,
+            ),
+          ),
+          const SizedBox(height: 6),
+          // Progress Bar & Penanda Lingkaran Stack
+          SizedBox(
+            width: barWidth,
+            height: barHeight,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // Background & Fill Progress Bar
+                Positioned.fill(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: percent,
+                      minHeight: barHeight,
+                      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        rawPercent >= 1.0 ? Colors.amber : Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                  ),
+                ),
+                // Lingkaran penanda target kelas-kelas sebelumnya
+                ...previousTargets.map((prev) {
+                  final int prevPages = prev['pages'] as int;
+                  final String prevKelas = prev['kelas'] as String;
+                  final double fraction = (prevPages / targetHalaman).clamp(0.0, 1.0);
+                  final String prevClassNum = getClassNumFromKelas(prevKelas);
+                  final Color prevCircleColor = getCircleColorForKelas(prevKelas);
+                  final Color prevNumColor = getNumColorForKelas(prevKelas);
+
+                  return Positioned(
+                    left: (fraction * barWidth) - (circleSize / 2),
+                    top: (barHeight - circleSize) / 2,
+                    child: Tooltip(
+                      message: 'Target $prevKelas: ${getJuzInfoForKelas(prevKelas)}',
+                      triggerMode: TooltipTriggerMode.tap,
+                      preferBelow: false,
+                      child: Container(
+                        width: circleSize,
+                        height: circleSize,
+                        decoration: BoxDecoration(
+                          color: prevCircleColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 1.5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.15),
+                              blurRadius: 2,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          prevClassNum,
+                          style: TextStyle(
+                            fontSize: 8.0,
+                            fontWeight: FontWeight.bold,
+                            color: prevNumColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+                // Lingkaran penanda nomor kelas saat ini di ujung kanan bar + label Juz
+                if (labelClassNum.isNotEmpty)
+                  Positioned(
+                    right: -9.0, // Setengah dari lebar lingkaran (18px) agar pas di ujung
+                    top: (barHeight - 18.0) / 2,
+                    child: Tooltip(
+                      message: 'Target $kelas: $currentJuzInfo',
+                      triggerMode: TooltipTriggerMode.tap,
+                      preferBelow: false,
+                      child: Container(
+                        width: 18.0,
+                        height: 18.0,
+                        decoration: BoxDecoration(
+                          color: circleColor,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.1),
+                              blurRadius: 2,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          labelClassNum,
+                          style: TextStyle(
+                            fontSize: 10.0,
+                            fontWeight: FontWeight.bold,
+                            color: numColor,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          // Baris info di bawah bar: setoran terakhir (kiri) & target Juz (kanan)
+          Padding(
+            padding: const EdgeInsets.only(top: 3.0),
+            child: SizedBox(
+              width: barWidth,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // Kiri: Setoran terakhir
+                  if (santri.setoranTerakhirSurah != null && santri.setoranTerakhirSurah!.isNotEmpty)
+                    Flexible(
+                      child: Text(
+                        'Terakhir: ${santri.setoranTerakhirSurah}${santri.setoranTerakhirAyat != null && santri.setoranTerakhirAyat != 0 ? ': ${santri.setoranTerakhirAyat}' : ''}',
+                        style: TextStyle(
+                          fontSize: 9,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant.withOpacity(0.8),
+                          fontStyle: FontStyle.italic,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  // Kanan: Target Juz kelas saat ini
+                  if (currentJuzInfo.isNotEmpty)
+                    Text(
+                      currentJuzInfo,
+                      style: TextStyle(
+                        fontSize: 9,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -82,6 +354,13 @@ class _WaliHomeState extends State<WaliHome> {
           // Otomatis pilih anak pertama jika belum ada yang dipilih
           _santriTerpilih ??= anakList.first;
 
+          // Perbarui referensi _santriTerpilih dari stream snapshot yang paling update
+          // agar jika total_halaman_sabaq berubah di database, widget langsung ber-reaksi
+          _santriTerpilih = anakList.firstWhere(
+            (anak) => anak.id == _santriTerpilih!.id,
+            orElse: () => anakList.first,
+          );
+
           return Column(
             children: [
               // 1. SELECTOR ANAK (Jika anak lebih dari 1)
@@ -129,7 +408,13 @@ class _WaliHomeState extends State<WaliHome> {
                           radius: 24,
                           backgroundColor: Theme.of(context).colorScheme.primary,
                           foregroundColor: Theme.of(context).colorScheme.onPrimary,
-                          child: const Icon(Icons.face_rounded),
+                          child: Text(
+                            _santriTerpilih!.inisial,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
                         ),
                         const SizedBox(width: 16),
                         Expanded(
@@ -147,6 +432,8 @@ class _WaliHomeState extends State<WaliHome> {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        _buildProgressTracker(_santriTerpilih!),
                       ],
                     ),
                   ),
@@ -281,19 +568,32 @@ class _WaliHomeState extends State<WaliHome> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
                     // Detail Surah & Ayat
-                    Text(
-                      'Surah ${log.surah}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                    if (log.surahAwal == log.surahAkhir) ...[
+                      Text(
+                        'Surah ${log.surahAwal}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                    Text(
-                      'Ayat ${log.ayatMulai} s/d ${log.ayatSelesai}',
-                      style: const TextStyle(fontSize: 14),
-                    ),
+                      Text(
+                        'Ayat ${log.ayatMulai} s/d ${log.ayatSelesai} (${log.jumlahHalaman} Halaman)',
+                        style: const TextStyle(fontSize: 14),
+                      ),
+                    ] else ...[
+                      Text(
+                        '${log.surahAwal} s/d ${log.surahAkhir}',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        'Ayat ${log.ayatMulai} s/d ${log.ayatSelesai} (${log.jumlahHalaman} Halaman)',
+                        style: const TextStyle(fontSize: 14),
+                      ),
+                    ],
                     // Catatan Ustadz (jika ada)
                     if (log.catatan.isNotEmpty) ...[
                       const Divider(height: 16),
